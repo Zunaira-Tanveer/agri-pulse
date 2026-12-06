@@ -1,4 +1,4 @@
-# Agri Pulse - Step 1: infrastructure, Step 2: ingestor, Step 3: workers
+# Agri Pulse - Step 1: infrastructure, Step 2: ingestor, Step 3: workers, Step 4: api + dashboard
 # Start everything with:  docker compose up -d
 services:
 
@@ -87,6 +87,33 @@ services:
         condition: service_healthy
     deploy:
       replicas: 4                      # 4 identical workers
+
+  api:
+    build: ./api
+    container_name: agri-api
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      POSTGRES_HOST: postgres
+      REDIS_HOST: redis
+    ports:
+      - "8000:8000"                    # REST + WebSocket
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  ui:
+    image: nginx:alpine
+    container_name: agri-ui
+    restart: unless-stopped
+    volumes:
+      - ./ui:/usr/share/nginx/html:ro  # serves ui/index.html
+    ports:
+      - "8080:80"                      # open http://localhost:8080
+    depends_on:
+      - api
 
 volumes:
   pgdata:
