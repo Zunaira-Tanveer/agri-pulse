@@ -24,6 +24,7 @@ import psycopg2
 import requests
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s [ingestor] %(message)s")
+logging.getLogger("pika").setLevel(logging.WARNING)   # hide pika's very chatty logs
 log = logging.getLogger("ingestor")
 
 STAGING_DIR = os.getenv("STAGING_DIR", "/staging")
