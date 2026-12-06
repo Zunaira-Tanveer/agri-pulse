@@ -22,6 +22,7 @@ from datetime import datetime, timezone
 import pika
 import psycopg2
 import requests
+from prometheus_client import CollectorRegistry, Gauge, push_to_gateway
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s [ingestor] %(message)s")
 logging.getLogger("pika").setLevel(logging.WARNING)   # hide pika's very chatty logs
@@ -183,7 +184,26 @@ def collect_csv(db, channel, stamp):
     return ok, fail
 
 
+def push_metrics(queued, failed, started):
+    """This program exits after every run, so Prometheus cannot scrape it.
+    Instead it PUSHES its numbers to the Pushgateway just before exiting."""
+    gateway = os.getenv("PUSHGATEWAY")
+    if not gateway:
+        return
+    try:
+        reg = CollectorRegistry()
+        Gauge("ingestor_last_run_timestamp_seconds", "When the last run ended", registry=reg).set(time.time())
+        Gauge("ingestor_batches_queued", "Batches queued in the last run", registry=reg).set(queued)
+        Gauge("ingestor_batches_failed", "Batches that failed in the last run", registry=reg).set(failed)
+        Gauge("ingestor_run_duration_seconds", "How long the last run took", registry=reg).set(time.time() - started)
+        push_to_gateway(gateway, job="ingestor", registry=reg)
+        log.info("metrics pushed to %s", gateway)
+    except Exception as exc:  # noqa
+        log.warning("could not push metrics (not fatal): %s", exc)
+
+
 def main():
+    started = time.time()
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S")
     log.info("run started %s", stamp)
     db = connect_db()
@@ -198,6 +218,7 @@ def main():
     rabbit.close()
     db.close()
     log.info("run finished: %d batches queued, %d failed", ok1 + ok2, fail1 + fail2)
+    push_metrics(ok1 + ok2, fail1 + fail2, started)
     if (ok1 + ok2) == 0 and (fail1 + fail2) > 0:
         sys.exit(1)
 

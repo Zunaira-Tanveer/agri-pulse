@@ -2,7 +2,7 @@
 set -e
 
 # 1) cron starts jobs with an empty environment, so save our settings to a file
-printenv | grep -E '^(RABBITMQ_|POSTGRES_|STAGING_DIR|INBOX_DIR)' \
+printenv | grep -E '^(RABBITMQ_|POSTGRES_|STAGING_DIR|INBOX_DIR|PUSHGATEWAY)' \
   | sed "s/=\(.*\)/='\1'/; s/^/export /" > /app/env.sh
 
 # 2) Create the cron schedule (default: every 5 minutes)
