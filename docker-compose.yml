@@ -1,4 +1,4 @@
-# Agri Pulse - Step 1: infrastructure, Step 2: ingestor, Step 3: workers, Step 4: api + dashboard
+# Agri Pulse - Step 1: infrastructure, Step 2: ingestor, Step 3: workers, Step 4: api + dashboard, Step 5: monitoring
 # Start everything with:  docker compose up -d
 services:
 
@@ -20,7 +20,8 @@ services:
       retries: 10
 
   rabbitmq:
-    image: rabbitmq:3.13-management-alpine
+    build: ./monitoring/rabbitmq        # same RabbitMQ + its Prometheus plugin
+    image: agri-pulse-rabbitmq
     container_name: agri-rabbitmq
     restart: unless-stopped
     env_file: .env
@@ -56,6 +57,7 @@ services:
       STAGING_DIR: /staging
       INBOX_DIR: /inbox
       CRON_SCHEDULE: "*/5 * * * *"     # every 5 minutes
+      PUSHGATEWAY: pushgateway:9091    # it exits after each run, so it pushes its numbers here
     volumes:
       - staging:/staging               # raw files are kept here
       - ./inbox:/inbox                 # drop CSV files here
@@ -64,6 +66,8 @@ services:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
+      pushgateway:
+        condition: service_started
 
   worker:
     build: ./worker
@@ -76,6 +80,9 @@ services:
       MAX_ATTEMPTS: "3"                # after 3 failures -> dead-letter queue
       FLOOD_THRESHOLD_M3S: "1500"      # river flow above this = HIGH flood risk
       PROCESSING_DELAY_SECONDS: "2"    # DEMO ONLY: slows each batch so we can watch scaling
+      METRICS_PORT: "9100"             # Prometheus reads http://<worker>:9100/metrics
+    expose:
+      - "9100"
     volumes:
       - staging:/staging:ro            # workers only READ the raw files
     depends_on:
@@ -114,6 +121,43 @@ services:
       - "8080:80"                      # open http://localhost:8080
     depends_on:
       - api
+
+  pushgateway:
+    image: prom/pushgateway:v1.9.0
+    container_name: agri-pushgateway
+    restart: unless-stopped
+    ports:
+      - "9091:9091"
+
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    container_name: agri-prometheus
+    restart: unless-stopped
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
+    ports:
+      - "9090:9090"
+    depends_on:
+      - pushgateway
+
+  grafana:
+    image: grafana/grafana:11.3.0
+    container_name: agri-grafana
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_AUTH_ANONYMOUS_ENABLED: "true"          # open the page without logging in
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/pipeline-health.json
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro   # data source + dashboard loaded from files
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      - "3000:3000"
+    depends_on:
+      - prometheus
 
 volumes:
   pgdata:
