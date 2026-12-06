@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+.venv/
+staging_data/
+.DS_Store
+inbox/processed/
+
+.env
+.env.*
+inbox/
