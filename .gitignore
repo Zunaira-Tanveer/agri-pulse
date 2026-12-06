@@ -3,3 +3,4 @@ __pycache__/
 .venv/
 staging_data/
 .DS_Store
+inbox/processed/

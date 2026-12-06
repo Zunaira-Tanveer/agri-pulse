@@ -1,4 +1,4 @@
-# Agri Pulse - Step 1: infrastructure (database, queue, cache)
+# Agri Pulse - Step 1: infrastructure, Step 2: ingestor
 # Start everything with:  docker compose up -d
 services:
 
@@ -45,5 +45,26 @@ services:
       timeout: 5s
       retries: 10
 
+  ingestor:
+    build: ./ingestor
+    container_name: agri-ingestor
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      RABBITMQ_HOST: rabbitmq
+      POSTGRES_HOST: postgres
+      STAGING_DIR: /staging
+      INBOX_DIR: /inbox
+      CRON_SCHEDULE: "*/5 * * * *"     # every 5 minutes
+    volumes:
+      - staging:/staging               # raw files are kept here
+      - ./inbox:/inbox                 # drop CSV files here
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
 volumes:
   pgdata:
+  staging:
