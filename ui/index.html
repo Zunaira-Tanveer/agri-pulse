@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agri Pulse - live farm dashboard</title>
+<style>
+  :root {
+    --bg: #f1f5f1; --card: #ffffff; --text: #16251b; --muted: #5d6b61; --line: #d6dfd7;
+    --ok: #1f7a4d; --ok-bg: #d9efe2; --warn: #c0392b; --warn-bg: #f8dcd8;
+    --wet: #2b64a8; --wet-bg: #dbe8f6; --info: #a87408; --info-bg: #fbefc9; --danger-bg: #f3c9c4;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0f1712; --card: #17221b; --text: #e6efe8; --muted: #9bb0a0; --line: #2a3a2f;
+      --ok: #5fd397; --ok-bg: #173a27; --warn: #ff8c7d; --warn-bg: #4a211c;
+      --wet: #7db3ee; --wet-bg: #1b3350; --info: #f0c35a; --info-bg: #46391a; --danger-bg: #5a2520;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); }
+  .wrap { max-width: 1100px; margin: 0 auto; padding: 18px 16px 40px; }
+  header { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; margin-bottom: 14px; }
+  h1 { font-size: 22px; margin: 0; }
+  h1 span { color: var(--ok); }
+  .badge { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; padding: 5px 11px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); }
+  .live .dot { background: var(--ok); } .off .dot { background: var(--warn); } .paused .dot { background: var(--info); }
+  .stats { display: flex; gap: 18px; flex-wrap: wrap; font-size: 13px; color: var(--muted); margin-bottom: 14px; }
+  .stats b { color: var(--text); font-size: 16px; font-variant-numeric: tabular-nums; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(235px, 1fr)); gap: 12px; margin-bottom: 14px; }
+  .card { background: var(--card); border: 2px solid var(--line); border-radius: 14px; padding: 14px; transition: border-color .3s, box-shadow .3s; }
+  .card.IRRIGATE { border-color: var(--warn); } .card.OK { border-color: var(--ok); } .card.WET { border-color: var(--wet); }
+  .card.flash { box-shadow: 0 0 0 4px var(--info-bg); }
+  .city { font-weight: 700; font-size: 17px; }
+  .big { font-size: 38px; font-weight: 800; line-height: 1.1; margin: 6px 0 2px; font-variant-numeric: tabular-nums; }
+  .big small { font-size: 14px; font-weight: 600; color: var(--muted); }
+  .pill { display: inline-block; font-size: 11px; font-weight: 800; letter-spacing: .04em; padding: 3px 9px; border-radius: 999px; }
+  .pill.IRRIGATE, .pill.HIGH { background: var(--warn-bg); color: var(--warn); }
+  .pill.OK, .pill.LOW { background: var(--ok-bg); color: var(--ok); }
+  .pill.WET { background: var(--wet-bg); color: var(--wet); }
+  dl { margin: 10px 0 0; display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; font-size: 13px; }
+  dt { color: var(--muted); } dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+  .down { color: var(--warn); font-weight: 700; } .up { color: var(--ok); font-weight: 700; }
+  .row { display: grid; grid-template-columns: 2fr 1fr; gap: 12px; }
+  @media (max-width: 760px) { .row { grid-template-columns: 1fr; } }
+  .panel { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px; }
+  .panel h2 { font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 0 0 8px; }
+  svg { width: 100%; height: auto; display: block; }
+  .legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; margin-top: 6px; color: var(--muted); }
+  .legend i { display: inline-block; width: 12px; height: 4px; border-radius: 2px; margin-right: 5px; vertical-align: middle; }
+  .alert { padding: 8px 10px; border-radius: 9px; font-size: 13px; margin-bottom: 7px; }
+  .alert.danger { background: var(--danger-bg); } .alert.warn { background: var(--warn-bg); } .alert.info { background: var(--info-bg); }
+  .empty { color: var(--muted); font-size: 13px; }
+  .buttons { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 14px; }
+  button { font: inherit; font-weight: 600; font-size: 14px; cursor: pointer; padding: 9px 16px; border-radius: 999px; border: 1.5px solid var(--text); background: transparent; color: var(--text); }
+  button:hover { background: var(--card); }
+  .note { font-size: 12px; color: var(--muted); margin-top: 12px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Agri <span>Pulse</span> &middot; live farm dashboard</h1>
+    <span id="conn" class="badge off"><span class="dot"></span><span id="connText">Connecting...</span></span>
+  </header>
+
+  <div class="stats">
+    <div>Updates pushed to this page<br><b id="updates">0</b></div>
+    <div>Batches processed<br><b id="done">0</b></div>
+    <div>Failed batches<br><b id="failed">0</b></div>
+    <div>Last update<br><b id="last">-</b></div>
+  </div>
+
+  <div class="cards" id="cards"></div>
+
+  <div class="row">
+    <div class="panel">
+      <h2>Soil moisture % (last 45 readings)</h2>
+      <div id="chart"></div>
+      <div class="legend" id="legend"></div>
+    </div>
+    <div class="panel">
+      <h2>Alerts</h2>
+      <div id="alerts"><div class="empty">No alerts right now.</div></div>
+    </div>
+  </div>
+
+  <div class="buttons">
+    <button id="pauseBtn">Pause stream</button>
+    <button id="dropBtn">Drop the connection</button>
+    <button id="reconnectBtn">Reconnect now</button>
+  </div>
+  <p class="note">Data arrives through ONE WebSocket. The server pushes it when a worker finishes a batch; this page never asks "any news?".</p>
+</div>
+
+<script>
+"use strict";
+const COLORS = { Faisalabad: "#2b64a8", Multan: "#8a4fc7", Sargodha: "#1f9d62", Bahawalpur: "#b4730a" };
+const $ = (id) => document.getElementById(id);
+let ws = null, paused = false, pending = null, updates = 0, retry = 0, manualClose = false, timer = null;
+
+function esc(s) { return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+function num(v, d) { return v === null || v === undefined ? "-" : Number(v).toFixed(d); }
+
+function setConn(kind, text) {
+  $("conn").className = "badge " + kind;
+  $("connText").textContent = text;
+}
+
+function connect() {
+  clearTimeout(timer);
+  manualClose = false;
+  setConn("off", "Connecting...");
+  ws = new WebSocket("ws://" + (location.hostname || "localhost") + ":8000/ws");
+  ws.onopen = () => { retry = 0; setConn(paused ? "paused" : "live", paused ? "Paused" : "Live via WebSocket"); };
+  ws.onmessage = (e) => {
+    const data = JSON.parse(e.data);
+    if (paused) { pending = data; return; }
+    render(data);
+  };
+  ws.onclose = () => {
+    if (manualClose) return;
+    retry += 1;
+    const wait = Math.min(1000 * retry, 5000);
+    setConn("off", "Disconnected, retrying in " + Math.round(wait / 1000) + " s");
+    timer = setTimeout(connect, wait);
+  };
+  ws.onerror = () => { try { ws.close(); } catch (_) {} };
+}
+
+function render(data) {
+  if (data.type === "update") updates += data.new_events || 1;
+  $("updates").textContent = updates;
+  $("done").textContent = (data.batches && data.batches.done) || 0;
+  $("failed").textContent = (data.batches && data.batches.failed) || 0;
+  $("last").textContent = new Date().toLocaleTimeString();
+  renderCards(data.cities || [], data.type === "update");
+  renderChart(data.history || {});
+  renderAlerts(data.alerts || []);
+}
+
+function renderCards(cities, flash) {
+  const box = $("cards");
+  if (!cities.length) { box.innerHTML = '<div class="empty">Waiting for the first data...</div>'; return; }
+  box.innerHTML = cities.map((c) => {
+    const st = c.soil_status || "";
+    let price = "-";
+    if (c.wheat_price !== null && c.wheat_price !== undefined) {
+      const ch = c.price_change_pct;
+      const arrow = ch === null || ch === undefined ? "" :
+        ' <span class="' + (ch < 0 ? "down" : "up") + '">' + (ch < 0 ? "&#9660; " : "&#9650; ") + Math.abs(ch).toFixed(1) + "%</span>";
+      price = "Rs " + Number(c.wheat_price).toFixed(0) + arrow;
+    }
+    const risk = c.flood_risk ? '<span class="pill ' + esc(c.flood_risk) + '">' + esc(c.flood_risk) + "</span>" : "-";
+    return '<div class="card ' + esc(st) + (flash ? " flash" : "") + '">' +
+      '<div class="city">' + esc(c.city) + "</div>" +
+      '<div class="big">' + num(c.soil_moisture_pct, 1) + "<small> % soil</small></div>" +
+      (st ? '<span class="pill ' + esc(st) + '">' + esc(st) + "</span>" : "") +
+      "<dl>" +
+      "<dt>Temperature</dt><dd>" + num(c.temp_c, 1) + " &deg;C</dd>" +
+      "<dt>Rain</dt><dd>" + num(c.rain_mm, 1) + " mm</dd>" +
+      "<dt>River flow</dt><dd>" + num(c.river_discharge, 2) + " m&sup3;/s " + risk + "</dd>" +
+      "<dt>Wheat / 40 kg</dt><dd>" + price + "</dd>" +
+      "</dl></div>";
+  }).join("");
+  if (flash) setTimeout(() => document.querySelectorAll(".card.flash").forEach((el) => el.classList.remove("flash")), 900);
+}
+
+function renderChart(history) {
+  const W = 640, H = 230, L = 36, R = 10, T = 10, B = 24;
+  const cities = Object.keys(history);
+  const all = cities.flatMap((c) => history[c].map((p) => ({ t: new Date(p.t).getTime(), v: p.v })));
+  if (!all.length) { $("chart").innerHTML = '<div class="empty">No history yet.</div>'; $("legend").innerHTML = ""; return; }
+  const t0 = Math.min(...all.map((p) => p.t)), t1 = Math.max(...all.map((p) => p.t));
+  const ymax = Math.max(40, Math.ceil((Math.max(...all.map((p) => p.v)) + 3) / 10) * 10);
+  const x = (t) => L + (t1 === t0 ? (W - L - R) / 2 : ((t - t0) / (t1 - t0)) * (W - L - R));
+  const y = (v) => T + (1 - v / ymax) * (H - T - B);
+  let svg = '<svg viewBox="0 0 ' + W + " " + H + '" role="img" aria-label="Soil moisture history">';
+  svg += '<rect x="' + L + '" y="' + y(15) + '" width="' + (W - L - R) + '" height="' + (y(0) - y(15)) + '" fill="var(--warn-bg)"/>';
+  for (let g = 0; g <= ymax; g += 10) {
+    svg += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + y(g) + '" y2="' + y(g) + '" stroke="var(--line)" stroke-width="1"/>' +
+           '<text x="' + (L - 6) + '" y="' + (y(g) + 4) + '" font-size="11" text-anchor="end" fill="var(--muted)">' + g + "</text>";
+  }
+  svg += '<text x="' + (L + 6) + '" y="' + (y(15) - 5) + '" font-size="10" fill="var(--warn)">below 15% = irrigate</text>';
+  svg += '<text x="' + L + '" y="' + (H - 6) + '" font-size="11" fill="var(--muted)">' + new Date(t0).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) + "</text>";
+  svg += '<text x="' + (W - R) + '" y="' + (H - 6) + '" font-size="11" text-anchor="end" fill="var(--muted)">' + new Date(t1).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) + "</text>";
+  cities.forEach((c) => {
+    const col = COLORS[c] || "#555";
+    const pts = history[c].map((p) => [x(new Date(p.t).getTime()), y(p.v)]);
+    if (pts.length > 1) svg += '<polyline fill="none" stroke="' + col + '" stroke-width="2.2" points="' + pts.map((p) => p.join(",")).join(" ") + '"/>';
+    pts.forEach((p) => { svg += '<circle cx="' + p[0] + '" cy="' + p[1] + '" r="3" fill="' + col + '"/>'; });
+  });
+  $("chart").innerHTML = svg + "</svg>";
+  $("legend").innerHTML = cities.map((c) => '<span><i style="background:' + (COLORS[c] || "#555") + '"></i>' + esc(c) + "</span>").join("");
+}
+
+function renderAlerts(alerts) {
+  $("alerts").innerHTML = alerts.length
+    ? alerts.map((a) => '<div class="alert ' + esc(a.level) + '">' + esc(a.text) + "</div>").join("")
+    : '<div class="empty">No alerts right now.</div>';
+}
+
+$("pauseBtn").onclick = () => {
+  paused = !paused;
+  $("pauseBtn").textContent = paused ? "Resume stream" : "Pause stream";
+  if (paused) setConn("paused", "Paused");
+  else { if (ws && ws.readyState === 1) setConn("live", "Live via WebSocket"); if (pending) { render(pending); pending = null; } }
+};
+$("dropBtn").onclick = () => { if (ws) ws.close(); };           // the page will reconnect by itself
+$("reconnectBtn").onclick = () => { manualClose = true; if (ws) ws.close(); retry = 0; connect(); };
+
+connect();
+</script>
+</body>
+</html>
