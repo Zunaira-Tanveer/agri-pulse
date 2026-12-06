@@ -20,6 +20,7 @@ import time
 import pika
 import psycopg2
 import redis
+from prometheus_client import Counter, Gauge, Histogram, start_http_server
 
 from transform import transform_file
 
@@ -30,6 +31,17 @@ log = logging.getLogger("worker")
 QUEUE = "batches.raw"
 DEAD_QUEUE = "batches.dead"
 EVENT_CHANNEL = "batch_events"
+METRICS_PORT = int(os.getenv("METRICS_PORT", "9100"))
+
+# ---- metrics that Prometheus collects from http://<worker>:9100/metrics ----
+BATCHES_PROCESSED = Counter("batches_processed", "Batches finished successfully")
+BATCHES_FAILED = Counter("batches_failed", "Failed attempts to process a batch")
+BATCHES_DEAD = Counter("batches_dead_lettered", "Batches moved to the dead-letter queue")
+ROWS_WRITTEN = Counter("rows_written", "Rows written to PostgreSQL")
+BATCH_SECONDS = Histogram("batch_processing_seconds", "Time to process one batch",
+                          buckets=(0.5, 1, 2, 3, 5, 10, 30))
+WORKER_BUSY = Gauge("worker_busy", "1 while this worker is processing a batch, else 0")
+
 MAX_ATTEMPTS = int(os.getenv("MAX_ATTEMPTS", "3"))
 DELAY = float(os.getenv("PROCESSING_DELAY_SECONDS", "0"))   # demo only: makes work slow enough to watch
 
@@ -130,6 +142,8 @@ def on_message(ch, method, properties, body):
         return
 
     conn, attempts = None, 0
+    started = time.time()
+    WORKER_BUSY.set(1)
     try:
         conn = connect_db()
         attempts = mark_processing(conn, msg)
@@ -139,6 +153,7 @@ def on_message(ch, method, properties, body):
         rows, dropped = process(conn, msg)
     except Exception as exc:  # noqa
         log.warning("%s: FAILED on attempt %d: %s", batch_id, attempts, exc)
+        BATCHES_FAILED.inc()
         if conn:
             try:
                 conn.rollback()
@@ -146,6 +161,7 @@ def on_message(ch, method, properties, body):
                 pass
         if attempts >= MAX_ATTEMPTS:
             set_status(batch_id, "failed")
+            BATCHES_DEAD.inc()
             ch.basic_nack(method.delivery_tag, requeue=False)      # -> dead-letter queue
             log.error("%s: failed %d times, moved to dead-letter queue", batch_id, attempts)
         else:
@@ -154,6 +170,7 @@ def on_message(ch, method, properties, body):
             ch.basic_nack(method.delivery_tag, requeue=True)       # put back in the queue
         return
     finally:
+        WORKER_BUSY.set(0)
         if conn:
             try:
                 conn.close()
@@ -161,6 +178,9 @@ def on_message(ch, method, properties, body):
                 pass
 
     ch.basic_ack(method.delivery_tag)   # ack ONLY after the database commit
+    BATCHES_PROCESSED.inc()
+    ROWS_WRITTEN.inc(rows)
+    BATCH_SECONDS.observe(time.time() - started)
     log.info("%s: done, %d rows stored, %d dropped", batch_id, rows, dropped)
     publish_event(msg, rows)
 
@@ -180,6 +200,8 @@ def run():
 
 
 if __name__ == "__main__":
+    start_http_server(METRICS_PORT)                      # serves /metrics for Prometheus
+    log.info("metrics on port %d (/metrics)", METRICS_PORT)
     while True:                                          # reconnect if RabbitMQ restarts
         try:
             run()
