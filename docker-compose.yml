@@ -1,4 +1,4 @@
-# Agri Pulse - Step 1: infrastructure, Step 2: ingestor
+# Agri Pulse - Step 1: infrastructure, Step 2: ingestor, Step 3: workers
 # Start everything with:  docker compose up -d
 services:
 
@@ -64,6 +64,29 @@ services:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
+
+  worker:
+    build: ./worker
+    restart: unless-stopped            # a crashed worker comes back by itself
+    env_file: .env
+    environment:
+      RABBITMQ_HOST: rabbitmq
+      POSTGRES_HOST: postgres
+      REDIS_HOST: redis
+      MAX_ATTEMPTS: "3"                # after 3 failures -> dead-letter queue
+      FLOOD_THRESHOLD_M3S: "1500"      # river flow above this = HIGH flood risk
+      PROCESSING_DELAY_SECONDS: "2"    # DEMO ONLY: slows each batch so we can watch scaling
+    volumes:
+      - staging:/staging:ro            # workers only READ the raw files
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    deploy:
+      replicas: 4                      # 4 identical workers
 
 volumes:
   pgdata:
