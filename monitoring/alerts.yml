@@ -1,0 +1,30 @@
+# Alert rules. Grafana shows their state on the health dashboard.
+groups:
+  - name: agri-pulse
+    rules:
+      # Fewer than 4 workers answering. (A stopped container disappears from DNS,
+      # so we count the healthy ones instead of looking for one that is "down".)
+      - alert: WorkerDown
+        expr: (count(up{job="worker"} == 1) or vector(0)) < 4
+        for: 15s
+        labels:
+          severity: critical
+        annotations:
+          summary: "Fewer than 4 workers are running"
+
+      # More than 20 batches waiting in batches.raw for 2 minutes
+      - alert: QueueBacklog
+        expr: (sum(rabbitmq_detailed_queue_messages_ready{queue="batches.raw"}) or sum(rabbitmq_queue_messages_ready)) > 20
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "More than 20 batches are waiting in the queue"
+
+      # A batch failed 3 times and went to the dead-letter queue
+      - alert: DeadLetterGrowing
+        expr: increase(batches_dead_lettered_total[10m]) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "A batch was moved to the dead-letter queue"

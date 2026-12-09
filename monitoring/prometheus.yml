@@ -1,0 +1,45 @@
+# Prometheus: collects ("scrapes") numbers from every service every 15 seconds
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+rule_files:
+  - /etc/prometheus/alerts.yml
+
+scrape_configs:
+  # All worker copies. Docker DNS returns one IP per replica for the name "worker",
+  # so new or removed workers are found automatically (no fixed address).
+  - job_name: worker
+    dns_sd_configs:
+      - names: [worker]
+        type: A
+        port: 9100
+        refresh_interval: 5s
+    relabel_configs:
+      - source_labels: [__address__]
+        regex: '\d+\.\d+\.\d+\.(\d+):9100'
+        target_label: worker
+        replacement: 'worker-$1'
+
+  # RabbitMQ built-in plugin: totals for the whole broker
+  - job_name: rabbitmq
+    static_configs:
+      - targets: ['rabbitmq:15692']
+
+  # RabbitMQ per-queue numbers (batches.raw, batches.dead)
+  - job_name: rabbitmq-detailed
+    metrics_path: /metrics/detailed
+    params:
+      family: [queue_coarse_metrics]
+    static_configs:
+      - targets: ['rabbitmq:15692']
+
+  # The ingestor exits after each run, so it PUSHES to the Pushgateway and we scrape that
+  - job_name: pushgateway
+    honor_labels: true
+    static_configs:
+      - targets: ['pushgateway:9091']
+
+  - job_name: prometheus
+    static_configs:
+      - targets: ['localhost:9090']
