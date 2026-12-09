@@ -1,4 +1,4 @@
-# Agri Pulse - Step 1: infrastructure, Step 2: ingestor, Step 3: workers, Step 4: api + dashboard, Step 5: monitoring
+# Agri Pulse - Step 1: infrastructure, Step 2: ingestor, Step 3: workers, Step 4: api + dashboard, Step 5: monitoring, Step 6: demo
 # Start everything with:  docker compose up -d
 services:
 
@@ -61,6 +61,7 @@ services:
     volumes:
       - staging:/staging               # raw files are kept here
       - ./inbox:/inbox                 # drop CSV files here
+      - ./demo:/demo:ro                # demo helper scripts (replay a batch, send a bad batch)
     depends_on:
       postgres:
         condition: service_healthy
@@ -78,7 +79,7 @@ services:
       POSTGRES_HOST: postgres
       REDIS_HOST: redis
       MAX_ATTEMPTS: "3"                # after 3 failures -> dead-letter queue
-      FLOOD_THRESHOLD_M3S: "1500"      # river flow above this = HIGH flood risk
+      FLOOD_THRESHOLD_M3S: "${FLOOD_THRESHOLD_M3S:-1500}"   # river flow above this = HIGH flood risk
       PROCESSING_DELAY_SECONDS: "2"    # DEMO ONLY: slows each batch so we can watch scaling
       METRICS_PORT: "9100"             # Prometheus reads http://<worker>:9100/metrics
     expose:
